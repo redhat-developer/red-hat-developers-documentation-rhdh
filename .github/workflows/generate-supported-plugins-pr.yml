@@ -19,6 +19,7 @@ jobs:
     steps:
       # scripts/lifecycle.ts needs Node 22.18+ to run TypeScript directly.
       - name: Set up Node.js
+        if: github.event_name == 'schedule'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -40,7 +41,7 @@ jobs:
             # https://access.redhat.com/support/policy/updates/developerhub.
             # It keeps branches the API does not list yet, and every branch if
             # the API is down; the three newest are kept.
-            curl -fsSL --retry 3 -o "$RUNNER_TEMP/lifecycle.ts" \
+            curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$RUNNER_TEMP/lifecycle.ts" \
               "https://raw.githubusercontent.com/redhat-developer/rhdh/${LIFECYCLE_REF}/scripts/lifecycle.ts"
             active="$(LIFECYCLE_REPO_URL="$REPOSITORY_URL" node "$RUNNER_TEMP/lifecycle.ts" active-branches)"
             mapfile -t supported < <(tr ' ' '\n' <<<"$active" | grep -v '^main$' | tail -n 3)
