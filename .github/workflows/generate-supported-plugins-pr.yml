@@ -17,64 +17,33 @@ jobs:
     outputs:
       branches: ${{ steps.discover.outputs.branches }}
     steps:
+      # scripts/lifecycle.ts needs Node 22.18+ to run TypeScript directly.
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
       - name: Discover target branches
         id: discover
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_BRANCH: ${{ github.event.inputs.branch }}
           REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          # redhat-developer/rhdh commit that provides scripts/lifecycle.ts.
+          LIFECYCLE_REF: 3763e7ebe6c57dcb380d8ca39de04d94b879a73f
         run: |
           set -euo pipefail
 
           if [[ "$EVENT_NAME" == "schedule" ]]; then
-            refs="$(git ls-remote --heads "$REPOSITORY_URL" 'refs/heads/release-*')"
-            mapfile -t releases < <(
-              printf '%s\n' "$refs" |
-                sed 's#.*refs/heads/##' |
-                grep -E '^release-[0-9]+\.[0-9]+$' |
-                sort -V |
-                tail -n 3
-            )
-
-            ((${#releases[@]} > 0)) || {
-              echo "No release-X.Y branches found" >&2
-              exit 1
-            }
-
-            # A release leaves its maintenance window - goes EOL - about when
-            # the second newer minor GA's: with 2.1 live, 1.9 is EOL. Ask the
-            # Product Life Cycles API (the data behind
-            # https://access.redhat.com/support/policy/updates/developerhub)
-            # for each branch's maintenance-support end date and drop the ones
-            # past it, so EOL releases stop getting automated update PRs.
-            lifecycle_json="$(
-              curl -sf --retry 3 --retry-delay 30 \
-                "https://access.redhat.com/product-life-cycles/api/v1/products?name=Red+Hat+Developer+Hub"
-            )" || {
-              echo "[WARN] Product Life Cycles API unreachable; keeping the three newest branches." >&2
-              lifecycle_json=""
-            }
-            today="$(date -u +%F)"
-            supported=()
-            for branch in "${releases[@]}"; do
-              version="${branch#release-}"
-              eol=""
-              if [[ -n "$lifecycle_json" ]]; then
-                eol="$(
-                  jq -er --arg version "$version" '
-                    .data[0].versions[] | select(.name == $version) | .phases[]
-                    | select(.name == "Maintenance support") | .date | split("T")[0]
-                  ' <<<"$lifecycle_json" 2>/dev/null
-                )" || eol=""
-              fi
-              # Unknown version (not in the API yet) stays: only a confirmed
-              # past maintenance-support date drops a branch.
-              if [[ -n "$eol" && "$today" > "$eol" ]]; then
-                echo "Skipping $branch: maintenance support ended $eol (EOL)."
-                continue
-              fi
-              supported+=("$branch")
-            done
+            # Supported release branches from the shared RHDH lifecycle helper
+            # (RHIDP-19630), which reads the Product Life Cycles API behind
+            # https://access.redhat.com/support/policy/updates/developerhub.
+            # It keeps branches the API does not list yet, and every branch if
+            # the API is down; the three newest are kept.
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/lifecycle.ts" \
+              "https://raw.githubusercontent.com/redhat-developer/rhdh/${LIFECYCLE_REF}/scripts/lifecycle.ts"
+            active="$(LIFECYCLE_REPO_URL="$REPOSITORY_URL" node "$RUNNER_TEMP/lifecycle.ts" active-branches)"
+            mapfile -t supported < <(tr ' ' '\n' <<<"$active" | grep -v '^main$' | tail -n 3)
             ((${#supported[@]} > 0)) || {
               echo "No supported release-X.Y branches found" >&2
               exit 1
