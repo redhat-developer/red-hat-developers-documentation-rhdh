@@ -226,16 +226,23 @@ jobs:
             echo "No changes for $TARGET_BRANCH."
           fi
 
+          # Commits the update branch holds that the target branch lacks -
+          # the real deliverable. Supersedes `changed` for PR decisions: a
+          # run with no new output still owes a PR for earlier stranded
+          # commits. actions/checkout fetch-depth 0 (and the merge step's
+          # fetch) keep origin/$TARGET_BRANCH available.
+          ahead="$(git rev-list --count "origin/$TARGET_BRANCH..HEAD")"
+
           # Manage the pull request on every run, not only when pushing: a
           # no-changes run must still drive an unmerged update PR forward
           # (run 45258047206 left #2728 closed and nothing reopened it).
-          # A closed PR is assumed closed deliberately, so create a fresh
-          # one - clean review state and checks - carrying whatever commits
-          # the update branch still holds; fall back to reopening only if
-          # GitHub refuses a second PR for the same head and base.
-          # A merged PR needs a fresh one too when this run pushed new
-          # commits after the merge (run 48140619270 pushed to
-          # update-release-2.1 after #2768 merged and no PR followed).
+          # A closed or merged PR needs a fresh one when the update branch
+          # still carries commits the target branch lacks — not only when this
+          # run pushed something: run 48151409953 regenerated identical tables
+          # (changed=0) yet update-release-2.1 still held the unmerged commits
+          # run 48140619270 had pushed, and no PR followed. Fall back to
+          # reopening only if GitHub refuses a second PR for the same head and
+          # base.
           create_pr() {
             gh pr create \
               --repo "$GITHUB_REPOSITORY" \
@@ -263,15 +270,15 @@ jobs:
               create_pr
               ;;
             MERGED)
-              if [[ "$changed" -eq 1 ]]; then
-                echo "Pull request for $branch was merged; creating a new one for the new commits."
+              if [[ "$ahead" -gt 0 ]]; then
+                echo "Pull request for $branch was merged; creating a new one for the $ahead commit(s) the branch still carries."
                 create_pr
               else
                 echo "Pull request for $branch was merged; nothing new to deliver."
               fi
               ;;
             *)
-              if [[ "$changed" -eq 1 ]]; then
+              if [[ "$ahead" -gt 0 ]]; then
                 create_pr
               else
                 echo "No changes and no pull request for $branch; nothing to do."
