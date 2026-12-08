@@ -264,6 +264,9 @@ jobs:
           # one - clean review state and checks - carrying whatever commits
           # the update branch still holds; fall back to reopening only if
           # GitHub refuses a second PR for the same head and base.
+          # A merged PR needs a fresh one too when this run pushed new
+          # commits after the merge (run 48140619270 pushed to
+          # update-release-2.1 after #2768 merged and no PR followed).
           create_pr() {
             gh pr create \
               --repo "$GITHUB_REPOSITORY" \
@@ -291,7 +294,12 @@ jobs:
               create_pr
               ;;
             MERGED)
-              echo "Pull request for $branch was merged; leaving it alone."
+              if [[ "$changed" -eq 1 ]]; then
+                echo "Pull request for $branch was merged; creating a new one for the new commits."
+                create_pr
+              else
+                echo "Pull request for $branch was merged; nothing new to deliver."
+              fi
               ;;
             *)
               if [[ "$changed" -eq 1 ]]; then
