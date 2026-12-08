@@ -17,11 +17,18 @@ jobs:
     outputs:
       branches: ${{ steps.discover.outputs.branches }}
     steps:
-      # scripts/lifecycle.ts needs Node 22.18+ to run TypeScript directly.
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # Supported release branches from the shared RHDH lifecycle helper
+      # (RHIDP-19630), which reads the Product Life Cycles API behind
+      # https://access.redhat.com/support/policy/updates/developerhub.
+      # It keeps branches the API does not list yet, and every branch if
+      # the API is down.
+      - name: Read supported release branches
+        id: lifecycle
+        if: github.event_name == 'schedule'
+        uses: redhat-developer/rhdh/.github/actions/lifecycle@main
         with:
-          node-version: lts/*
+          command: active-branches
+          repository-url: ${{ github.server_url }}/${{ github.repository }}.git
 
       - name: Discover target branches
         id: discover
@@ -29,22 +36,14 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_BRANCH: ${{ github.event.inputs.branch }}
           REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}.git
-          # redhat-developer/rhdh ref for scripts/lifecycle.ts: main follows
-          # its fixes; set a commit SHA to pin it.
-          LIFECYCLE_REF: main
+          ACTIVE_BRANCHES: ${{ steps.lifecycle.outputs.result }}
         run: |
           set -euo pipefail
 
           if [[ "$EVENT_NAME" == "schedule" ]]; then
-            # Supported release branches from the shared RHDH lifecycle helper
-            # (RHIDP-19630), which reads the Product Life Cycles API behind
-            # https://access.redhat.com/support/policy/updates/developerhub.
-            # It keeps branches the API does not list yet, and every branch if
-            # the API is down; the three newest are kept.
-            curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$RUNNER_TEMP/lifecycle.ts" \
-              "https://raw.githubusercontent.com/redhat-developer/rhdh/${LIFECYCLE_REF}/scripts/lifecycle.ts"
-            active="$(LIFECYCLE_REPO_URL="$REPOSITORY_URL" node "$RUNNER_TEMP/lifecycle.ts" active-branches)"
-            mapfile -t supported < <(tr ' ' '\n' <<<"$active" | grep -v '^main$' | tail -n 3)
+            # The list runs oldest to newest, then main; keep the three newest
+            # release branches.
+            mapfile -t supported < <(tr ' ' '\n' <<<"$ACTIVE_BRANCHES" | grep -vx main | tail -n 3)
             ((${#supported[@]} > 0)) || {
               echo "No supported release-X.Y branches found" >&2
               exit 1
