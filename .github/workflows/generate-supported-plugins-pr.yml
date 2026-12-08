@@ -17,64 +17,33 @@ jobs:
     outputs:
       branches: ${{ steps.discover.outputs.branches }}
     steps:
+      # Supported release branches from the shared RHDH lifecycle helper
+      # (RHIDP-19630), which reads the Product Life Cycles API behind
+      # https://access.redhat.com/support/policy/updates/developerhub.
+      # It keeps branches the API does not list yet, and every branch if
+      # the API is down.
+      - name: Read supported release branches
+        id: lifecycle
+        if: github.event_name == 'schedule'
+        uses: redhat-developer/rhdh/.github/actions/lifecycle@main
+        with:
+          command: active-branches
+          repository-url: ${{ github.server_url }}/${{ github.repository }}.git
+
       - name: Discover target branches
         id: discover
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_BRANCH: ${{ github.event.inputs.branch }}
           REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          ACTIVE_BRANCHES: ${{ steps.lifecycle.outputs.result }}
         run: |
           set -euo pipefail
 
           if [[ "$EVENT_NAME" == "schedule" ]]; then
-            refs="$(git ls-remote --heads "$REPOSITORY_URL" 'refs/heads/release-*')"
-            mapfile -t releases < <(
-              printf '%s\n' "$refs" |
-                sed 's#.*refs/heads/##' |
-                grep -E '^release-[0-9]+\.[0-9]+$' |
-                sort -V |
-                tail -n 3
-            )
-
-            ((${#releases[@]} > 0)) || {
-              echo "No release-X.Y branches found" >&2
-              exit 1
-            }
-
-            # A release leaves its maintenance window - goes EOL - about when
-            # the second newer minor GA's: with 2.1 live, 1.9 is EOL. Ask the
-            # Product Life Cycles API (the data behind
-            # https://access.redhat.com/support/policy/updates/developerhub)
-            # for each branch's maintenance-support end date and drop the ones
-            # past it, so EOL releases stop getting automated update PRs.
-            lifecycle_json="$(
-              curl -sf --retry 3 --retry-delay 30 \
-                "https://access.redhat.com/product-life-cycles/api/v1/products?name=Red+Hat+Developer+Hub"
-            )" || {
-              echo "[WARN] Product Life Cycles API unreachable; keeping the three newest branches." >&2
-              lifecycle_json=""
-            }
-            today="$(date -u +%F)"
-            supported=()
-            for branch in "${releases[@]}"; do
-              version="${branch#release-}"
-              eol=""
-              if [[ -n "$lifecycle_json" ]]; then
-                eol="$(
-                  jq -er --arg version "$version" '
-                    .data[0].versions[] | select(.name == $version) | .phases[]
-                    | select(.name == "Maintenance support") | .date | split("T")[0]
-                  ' <<<"$lifecycle_json" 2>/dev/null
-                )" || eol=""
-              fi
-              # Unknown version (not in the API yet) stays: only a confirmed
-              # past maintenance-support date drops a branch.
-              if [[ -n "$eol" && "$today" > "$eol" ]]; then
-                echo "Skipping $branch: maintenance support ended $eol (EOL)."
-                continue
-              fi
-              supported+=("$branch")
-            done
+            # The list runs oldest to newest, then main; keep the three newest
+            # release branches.
+            mapfile -t supported < <(tr ' ' '\n' <<<"$ACTIVE_BRANCHES" | grep -vx main | tail -n 3)
             ((${#supported[@]} > 0)) || {
               echo "No supported release-X.Y branches found" >&2
               exit 1
@@ -257,13 +226,23 @@ jobs:
             echo "No changes for $TARGET_BRANCH."
           fi
 
+          # Commits the update branch holds that the target branch lacks -
+          # the real deliverable. Supersedes `changed` for PR decisions: a
+          # run with no new output still owes a PR for earlier stranded
+          # commits. actions/checkout fetch-depth 0 (and the merge step's
+          # fetch) keep origin/$TARGET_BRANCH available.
+          ahead="$(git rev-list --count "origin/$TARGET_BRANCH..HEAD")"
+
           # Manage the pull request on every run, not only when pushing: a
           # no-changes run must still drive an unmerged update PR forward
           # (run 45258047206 left #2728 closed and nothing reopened it).
-          # A closed PR is assumed closed deliberately, so create a fresh
-          # one - clean review state and checks - carrying whatever commits
-          # the update branch still holds; fall back to reopening only if
-          # GitHub refuses a second PR for the same head and base.
+          # A closed or merged PR needs a fresh one when the update branch
+          # still carries commits the target branch lacks — not only when this
+          # run pushed something: run 48151409953 regenerated identical tables
+          # (changed=0) yet update-release-2.1 still held the unmerged commits
+          # run 48140619270 had pushed, and no PR followed. Fall back to
+          # reopening only if GitHub refuses a second PR for the same head and
+          # base.
           create_pr() {
             gh pr create \
               --repo "$GITHUB_REPOSITORY" \
@@ -291,10 +270,15 @@ jobs:
               create_pr
               ;;
             MERGED)
-              echo "Pull request for $branch was merged; leaving it alone."
+              if [[ "$ahead" -gt 0 ]]; then
+                echo "Pull request for $branch was merged; creating a new one for the $ahead commit(s) the branch still carries."
+                create_pr
+              else
+                echo "Pull request for $branch was merged; nothing new to deliver."
+              fi
               ;;
             *)
-              if [[ "$changed" -eq 1 ]]; then
+              if [[ "$ahead" -gt 0 ]]; then
                 create_pr
               else
                 echo "No changes and no pull request for $branch; nothing to do."
