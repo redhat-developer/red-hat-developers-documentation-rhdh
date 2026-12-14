@@ -1,10 +1,10 @@
 :_mod-docs-content-type: PROCEDURE
 
 [id="configure-ca-trust-on-aks-eks-and-gke_{context}"]
-= Configure CA trust on AKS, EKS, and GKE
+= Configure CA trust on {aks-short}, {eks-short}, and {gke-short}
 
 [role="_abstract"]
-On non-{ocp-short} Kubernetes platforms, such as Azure Kubernetes Service (AKS), Amazon Elastic Kubernetes Service (EKS), and Google Kubernetes Engine (GKE), there is no cluster-wide CA injection like {ocp-short} provides. Create the ConfigMap yourself and mount it the same way.
+On non-{ocp-short} Kubernetes platforms, such as {aks-name} ({aks-short}), {eks-brand-name} ({eks-short}), and {gke-brand-name} ({gke-short}), there is no cluster-wide CA injection like {ocp-short} provides. Create the ConfigMap yourself and mount it the same way.
 
 .Prerequisites
 * You have the corporate CA certificate or certificate chain in PEM format.
@@ -22,13 +22,15 @@ kubectl create configmap trusted-ca --from-file=ca-bundle.crt
 This ConfigMap only needs to contain the corporate CA. Both `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` add the mounted certificate to the image's default CAs instead of replacing them, unlike mounting over the image's default CA directory.
 ====
 
-. Mount the ConfigMap into both the `install-dynamic-plugins` init container and the `backstage-backend` container, and set `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` to point to the mounted bundle, at a separate directory such as `/etc/pki/ca-trust/custom`. Use the same Operator CR or Helm chart configuration as the {ocp-short} procedure: xref:configure-ca-trust-on-ocp_configure-ca-trust-for-rhdh-behind-an-ssl-inspecting-corporate-proxy[].
-
+. Mount the ConfigMap into both the `install-dynamic-plugins` init container and the `backstage-backend` container, and set `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` to point to the mounted bundle, at a separate directory such as `/etc/pki/ca-trust/custom`. Use the same Operator CR or Helm chart configuration as the {ocp-short} procedure. See Additional resources.
++
 [NOTE]
 ====
-A node-level custom CA feature, such as the one available on AKS, does not help here: it configures trust for the node's own operating system, not for processes running inside a pod.
+A node-level custom CA feature, such as the one available on {aks-short}, does not help here: it configures trust for the node's own operating system, not for processes running inside a pod.
+
+Optionally, use the trust-manager project (part of cert-manager) to keep this ConfigMap synchronized with your corporate CA.
 ====
 
 [role="_additional-resources"]
 .Additional resources
-* Optionally, use the trust-manager project (part of cert-manager) to keep this ConfigMap synchronized with your corporate CA.
+* xref:configure-ca-trust-on-ocp_configure-ca-trust-for-rhdh-behind-an-ssl-inspecting-corporate-proxy[]
