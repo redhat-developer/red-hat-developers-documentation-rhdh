@@ -1,0 +1,114 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configure-ca-trust-on-ocp_{context}"]
+= Configure CA trust on {ocp-short}
+
+[role="_abstract"]
+On {ocp-short}, inject your corporate Certificate Authority (CA) into a ConfigMap by using the cluster-wide trust bundle, then mount that ConfigMap into both the `install-dynamic-plugins` init container and the `backstage-backend` container.
+
+.Prerequisites
+* Your cluster administrator has added the corporate CA to the cluster-wide trust configuration. Verify with the following command:
++
+[source,terminal]
+----
+oc get proxy cluster -o jsonpath='{.spec.trustedCA.name}'
+----
++
+This command must return a ConfigMap name.
++
+[NOTE]
+====
+On Red Hat OpenShift Service on AWS (ROSA) and other hosted control plane clusters, the cluster-wide trust bundle is not configured from inside the cluster. It is set through the cluster's additional trust bundle, for example by using `rosa edit cluster --additional-trust-bundle-file`.
+
+If your cluster does not have a cluster-wide trusted CA configured, and you cannot have one configured, follow the non-{ocp-short} procedure instead: xref:configure-ca-trust-on-aks-eks-and-gke_configure-ca-trust-for-rhdh-behind-an-ssl-inspecting-corporate-proxy[].
+====
+
+.Procedure
+. Create an empty ConfigMap in the namespace where you deploy your {product-very-short} instance, with the `config.openshift.io/inject-trusted-cabundle` label set to `"true"`:
++
+[source,yaml]
+----
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trusted-ca
+  labels:
+    config.openshift.io/inject-trusted-cabundle: "true"
+data: {}
+----
++
+{ocp-short} populates this ConfigMap with the cluster-wide trusted CA bundle under the `ca-bundle.crt` key. The ConfigMap must exist before you apply the configuration in the following steps.
+
+. Mount the ConfigMap into both containers and set `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` to point to the mounted bundle.
++
+[IMPORTANT]
+====
+Mount the ConfigMap at a separate directory, such as `/etc/pki/ca-trust/custom`, and not at `/etc/pki/ca-trust/extracted/pem`. Mounting over `/etc/pki/ca-trust/extracted/pem` replaces the image's own CA bundles, and the mount alone still fails with the same `x509: certificate signed by unknown authority` error unless `SSL_CERT_FILE` also points at the mounted bundle.
+====
++
+.. For Operator-based installations, update your `{product-custom-resource-type}` custom resource (CR), as follows:
++
+[source,yaml]
+----
+spec:
+  application:
+    extraFiles:
+      configMaps:
+        - name: trusted-ca
+          mountPath: /etc/pki/ca-trust/custom
+          containers:
+            - install-dynamic-plugins
+            - backstage-backend
+    extraEnvs:
+      envs:
+        - name: SSL_CERT_FILE
+          value: /etc/pki/ca-trust/custom/ca-bundle.crt
+          containers:
+            - install-dynamic-plugins
+        - name: NODE_EXTRA_CA_CERTS
+          value: /etc/pki/ca-trust/custom/ca-bundle.crt
+          containers:
+            - backstage-backend
+----
+
+.. For Helm chart installations, update your Helm chart configuration file, as follows:
++
+[IMPORTANT]
+====
+Helm replaces list values instead of merging them. Before adding the entries below, copy the existing default values for the `install-dynamic-plugins` init container entry, `extraEnvVars`, `extraVolumeMounts`, and `extraVolumes` from the chart's default values, or you will remove the chart's default configuration for those fields.
+====
++
+[source,yaml]
+----
+upstream:
+  backstage:
+    initContainers:
+      - name: install-dynamic-plugins
+        # ... copy the rest of the default entry from the chart values ...
+        env:
+          - name: SSL_CERT_FILE
+            value: /etc/pki/ca-trust/custom/ca-bundle.crt
+        volumeMounts:
+          - name: trusted-ca
+            mountPath: /etc/pki/ca-trust/custom
+            readOnly: true
+    extraEnvVars:
+      # ... copy the defaults from the chart values ...
+      - name: NODE_EXTRA_CA_CERTS
+        value: /etc/pki/ca-trust/custom/ca-bundle.crt
+    extraVolumeMounts:
+      # ... copy the defaults from the chart values ...
+      - name: trusted-ca
+        mountPath: /etc/pki/ca-trust/custom
+        readOnly: true
+    extraVolumes:
+      # ... copy the defaults from the chart values ...
+      - name: trusted-ca
+        configMap:
+          name: trusted-ca
+----
+
+[NOTE]
+====
+{product-very-short} pulls the catalog index image the same way it pulls plugin images, so this configuration also resolves certificate errors on the catalog index pull.
+====

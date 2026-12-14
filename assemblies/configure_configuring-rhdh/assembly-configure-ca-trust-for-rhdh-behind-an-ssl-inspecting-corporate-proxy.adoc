@@ -1,0 +1,30 @@
+:_mod-docs-content-type: ASSEMBLY
+ifdef::context[:parent-context: {context}]
+
+[id="configure-ca-trust-for-rhdh-behind-an-ssl-inspecting-corporate-proxy_{context}"]
+= Configure CA trust for {product} behind an SSL-inspecting corporate proxy
+
+:previouscontext: {context}
+:context: configure-ca-trust-for-rhdh-behind-an-ssl-inspecting-corporate-proxy
+
+[role="_abstract"]
+If your corporate proxy inspects SSL traffic, {product-very-short} does not trust its Certificate Authority (CA) by default, so outbound calls to plugin registries and backend integrations fail with certificate errors.
+
+A proxy that inspects SSL traffic presents its own certificate instead of the original server's certificate, which causes errors such as `x509: certificate signed by unknown authority`, `self signed certificate in certificate chain`, or `unable to verify the first certificate`.
+
+{product-very-short} has two separate places that need to trust the corporate CA, and both must point at the same CA bundle:
+
+`install-dynamic-plugins` init container:: Uses skopeo to pull plugin and catalog index images. It only trusts the CAs built into the image. Configure this by setting the `SSL_CERT_FILE` environment variable.
+`backstage-backend` container:: Runs the Node.js backend, which handles integrations such as GitHub, GitLab, Artifactory, OIDC, and Ansible Automation Platform. Configure this by setting the `NODE_EXTRA_CA_CERTS` environment variable.
+
+Setting one does not configure the other.
+
+include::../../modules/configure_configuring-rhdh/proc-configure-ca-trust-on-ocp.adoc[leveloffset=+1]
+
+include::../../modules/configure_configuring-rhdh/proc-configure-ca-trust-on-aks-eks-and-gke.adoc[leveloffset=+1]
+
+:context: {previouscontext}
+:!previouscontext:
+
+ifdef::parent-context[:context: {parent-context}]
+ifndef::parent-context[:!context:]
