@@ -207,6 +207,7 @@ git commit -m "docs: add CA trust assembly for RHDH behind an SSL-inspecting pro
 - Modify: `assemblies/extend_installing-and-viewing-plugins-in-rhdh/assembly-install-plugins-from-oci-registries-by-using-custom-certificates.adoc`
 - Delete: `modules/shared/proc-install-plugins-from-oci-plugins-in-openshift.adoc`
 - Delete: `modules/shared/proc-install-plugins-from-oci-plugins-by-mounting-the-ca-bundle.adoc`
+- Incidental fix (unplanned, see ledger): `modules/shared/proc-load-a-plugin-packaged-as-an-oci-image.adoc` — pre-existing `[default-source,yaml]` typo (line 78) that this task's structural change exposed as a fatal build failure; corrected to `[source,yaml]`.
 
 **Interfaces:**
 - Consumes: Task 1's assembly id
@@ -235,10 +236,17 @@ lines, leaving the `per-registry-tls-configuration` include as the sole
 remaining module. Add one sentence after the assembly's intro paragraph (before
 the remaining include) pointing to Task 1's new assembly for trusting a
 corporate CA across the whole deployment (for example, behind an
-SSL-inspecting proxy) — use an `xref:` to
-`configure-ca-trust-for-an-ssl-inspecting-corporate-proxy_configuring-rhdh`
-(the resolved `{context}` value for that title, per
-`titles/configure_configuring-rhdh/master.adoc`'s `:context: configuring-rhdh`).
+SSL-inspecting proxy).
+
+**Correction (ruled during execution):** this is a cross-title reference —
+`xref:` cannot resolve across titles (each title is an independent ccutil
+build). Use `{configuring-book-link}#configure-ca-trust-for-rhdh-behind-an-ssl-inspecting-corporate-proxy_configuring-rhdh[Configure CA trust for {product} behind an SSL-inspecting corporate proxy]`
+instead, matching the `{<title>-book-link}#<anchor>[text]` convention used
+elsewhere in the repo (see `artifacts/attributes.adoc` for the per-title
+`*-book-link` attributes). Note the assembly and module ids/filenames from
+Task 1 were also renamed per CQA-10 — the actual target id is
+`configure-ca-trust-for-rhdh-behind-an-ssl-inspecting-corporate-proxy_configuring-rhdh`,
+not the originally-planned `configure-ca-trust-for-an-ssl-inspecting-corporate-proxy_configuring-rhdh`.
 
 - [ ] **Step 3: Delete the two retired module files**
 
