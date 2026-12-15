@@ -1,0 +1,40 @@
+:_mod-docs-content-type: REFERENCE
+
+[id="ca-trust-proxy-allowlists-and-troubleshooting_{context}"]
+= CA trust, proxy allowlists, and troubleshooting
+
+[role="_abstract"]
+Trusting the corporate CA fixes certificate errors, but it does not change which domains your proxy allows through. If your proxy restricts outbound traffic to an allowlist of approved domains, you must also allow the domains that {product-very-short} and its registries need.
+
+== Proxy allowlist domains
+
+If your proxy only allows approved domains, allow these whole domains, not specific paths. Registries use several endpoints and redirect downloads to other domains:
+
+* `registry.access.redhat.com`, `registry.redhat.io`
+* `access.redhat.com`: used for signature checks on Red Hat images. If this domain is blocked, image pulls fail with `Source image rejected`.
+* `quay.io`, its CDN (`cdn01.quay.io` and the other `cdn*.quay.io` hosts), and its S3 storage (`s3.us-east-1.amazonaws.com`). The catalog index image is pulled from here.
+* `ghcr.io`, `pkg-containers.githubusercontent.com`
+* Any other external services your integrations call (for example, your Git provider, Artifactory, or OIDC provider).
+
+[NOTE]
+====
+To avoid opening these domains, mirror the plugins and the catalog index to an internal registry instead. Then only that internal registry needs to be reachable through the proxy.
+====
+
+== Troubleshooting
+
+* If plugin installs still fail with a certificate error after trusting the CA and your proxy only allows approved domains, verify the proxy allowlist above, not the CA configuration.
+* Per-registry certificates under `/etc/containers/certs.d/<host>:<port>/` must have a `.crt` extension.
+* To test whether a certificate is reachable through the proxy, run:
++
+[source,terminal]
+----
+openssl s_client -proxy <proxy_host>:<proxy_port> -connect <target_host>:<target_port>
+----
+* If you update the CA ConfigMap later, restart the {product-very-short} pod. The backend only reads the CA bundle at startup.
+* If you previously mounted the CA bundle at `/etc/pki/ca-trust/extracted/pem` or `/etc/pki/tls/certs/`, remove that mount.
+
+[role="_additional-resources"]
+.Additional resources
+* {installing-in-air-gap-book-link}[Installing {product} in an air-gapped environment]
+* {installing-and-viewing-plugins-book-link}#install-plugins-from-oci-plugins-by-using-per-registry-tls-configuration_install-plugins-from-oci-registries-by-using-custom-certificates[Install plugins from OCI plugins by using per-registry TLS configuration]
