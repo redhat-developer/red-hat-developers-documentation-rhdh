@@ -150,6 +150,9 @@ const ID_ATTRS = {
   'rhbk-brand-name': 'rhbk', 'rhbk': 'rhbk',
   'azure-brand-name': 'microsoft-azure',
   'ocp-brand-name': 'ocp', 'ocp-short': 'ocp',
+  'aks-brand-name': 'aks', 'aks-name': 'aks', 'aks-short': 'aks',
+  'eks-brand-name': 'eks', 'eks-short': 'eks',
+  'gke-brand-name': 'gke', 'gke-short': 'gke',
 };
 
 function titleToId(titleRaw) {

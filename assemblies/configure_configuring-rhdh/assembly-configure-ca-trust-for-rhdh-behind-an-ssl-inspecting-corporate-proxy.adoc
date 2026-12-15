@@ -10,18 +10,20 @@ If your corporate proxy inspects SSL traffic, {product-very-short} does not trus
 
 A proxy that inspects SSL traffic presents its own certificate instead of the original server's certificate, which causes errors such as `x509: certificate signed by unknown authority`, `self signed certificate in certificate chain`, or `unable to verify the first certificate`.
 
-{product-very-short} has two separate places that need to trust the corporate CA, and both must point at the same CA bundle:
+{product-very-short} has two separate places that need to trust the corporate CA, and both should point at the same CA bundle:
 
 `install-dynamic-plugins` init container:: Uses skopeo to pull plugin and catalog index images. It only trusts the CAs built into the image. Configure this by setting the `SSL_CERT_FILE` environment variable.
 `backstage-backend` container:: Runs the Node.js backend, which handles integrations such as GitHub, GitLab, Artifactory, OIDC, and Ansible Automation Platform. Configure this by setting the `NODE_EXTRA_CA_CERTS` environment variable.
 
 Setting one does not configure the other.
 
-include::../../modules/configure_configuring-rhdh/proc-configure-ca-trust-on-ocp.adoc[leveloffset=+1]
+`NODE_EXTRA_CA_CERTS` accepts only one file path. If you already set it elsewhere, for example for an external database CA, combine both CAs into a single bundle and point `NODE_EXTRA_CA_CERTS` at that bundle, instead of overwriting the existing value.
 
-include::../../modules/configure_configuring-rhdh/proc-configure-ca-trust-on-aks-eks-and-gke.adoc[leveloffset=+1]
+include::../modules/configure_configuring-rhdh/proc-configure-ca-trust-on-ocp.adoc[leveloffset=+1]
 
-include::../../modules/configure_configuring-rhdh/ref-ca-trust-proxy-allowlists-and-troubleshooting.adoc[leveloffset=+1]
+include::../modules/configure_configuring-rhdh/proc-configure-ca-trust-on-aks-eks-and-gke.adoc[leveloffset=+1]
+
+include::../modules/configure_configuring-rhdh/ref-ca-trust-proxy-allowlists-and-troubleshooting.adoc[leveloffset=+1]
 
 ifdef::ca-trust-assembly-parent-context[:context: {ca-trust-assembly-parent-context}]
 ifndef::ca-trust-assembly-parent-context[:!context:]
