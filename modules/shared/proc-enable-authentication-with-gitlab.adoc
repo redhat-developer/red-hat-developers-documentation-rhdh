@@ -44,6 +44,57 @@ Enter the configured secret variable name: `${GITLAB_CLIENT_SECRET}`.
 `callbackUrl`::
 Enter your {product-short} authentication backend URL: `pass:c,a,q[{my-product-url}/api/auth/gitlab/handler/frame]`
 
+. Optional: Add optional fields to the GitLab authentication provider section in your `{my-app-config-file}` file:
++
+[source,yaml,subs="+quotes,+attributes"]
+----
+auth:
+  environment: production
+  providers:
+    gitlab:
+      production:
+        audience: https://${GITLAB_HOST}
+        clientId: $\{GITLAB_CLIENT_ID}
+        clientSecret: $\{GITLAB_CLIENT_SECRET}
+        callbackUrl: {my-product-url}/api/auth/gitlab/handler/frame
+        signIn:
+          resolvers:
+            - resolver:  userIdMatchingUserEntityAnnotation
+signInPage: gitlab
+----
+
+`signIn`::
+
+`resolvers`:::
+After successful authentication, {product-short} resolves the user signing in to an existing user in the {product-short} catalog.
+Configure a specific resolver to best match users securely for your use case.
++
+Enter the resolver list to override the default resolver: `userIdMatchingUserEntityAnnotation`.
++
+The authentication provider tries each sign-in resolver in order until it succeeds. If none of the attempts succeed, the sign-in fails.
++
+[WARNING]
+====
+In production mode, configure only one resolver to make sure users are securely matched.
+====
++
+[NOTE]
+====
+For production environments, use the `userIdMatchingUserEntityAnnotation` resolver. It matches users by their immutable GitLab user ID instead of their mutable username, so a renamed GitLab account cannot be matched to the wrong catalog user. This resolver requires each catalog `User` entity to carry the `gitlab.com/user-id` annotation.
+====
+
+`resolver`::::
+Enter the sign-in resolver name.
+Available resolvers: `userIdMatchingUserEntityAnnotation`, `usernameMatchingUserEntityName`.
+
+`dangerouslyAllowSignInWithoutUserInCatalog`::::
+Enter `true` to configure the sign-in resolver to bypass the user provisioning requirement in the {product-short} software catalog.
++
+[WARNING]
+====
+In production mode, do not enable `dangerouslyAllowSignInWithoutUserInCatalog`.
+====
+
 . To disable the guest login option, in the `{my-app-config-file}` file, set the authentication environment to `production`:
 +
 [source,yaml]
