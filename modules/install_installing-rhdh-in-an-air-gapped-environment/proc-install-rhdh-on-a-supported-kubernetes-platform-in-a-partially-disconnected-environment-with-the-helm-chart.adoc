@@ -35,38 +35,55 @@ _<rhdh_version>_ :: Enter the {product} version that you want to use, for exampl
 +
 . Use `yq` to extract the image digests by running the following commands:
 +
-[source,terminal,subs="attributes+"]
+[source,terminal,subs="+quotes,+attributes"]
 ----
 {product-very-short}_IMAGE=$(yq '.image | .registry + "/" + .repository' values.default.yaml)
-{product-very-short}_DIGEST=$(yq '.image.tag' values.default.yaml)
+{product-very-short}_DIGEST=$(yq '.image.digest' values.default.yaml)
 PG_IMAGE=$(yq '.postgresql.image | .registry + "/" + .repository' values.default.yaml)
-PG_DIGEST=$(yq '.postgresql.image.tag' values.default.yaml)
+PG_DIGEST=$(yq '.postgresql.image.digest' values.default.yaml)
+IA_IMAGE=$(yq '.intelligentAssistant.core.image | .registry + "/" + .repository' values.default.yaml)
+IA_DIGEST=$(yq '.intelligentAssistant.core.image.digest' values.default.yaml)
 ----
++
+[NOTE]
+====
+In the {product} {product-version} Helm chart, the `digest` values contain the complete digest, including the `sha256:` prefix, and the `tag` values are empty. Therefore, use an `@` character between the image and digest variables, as shown in the following step.
+====
++
 . Mirror the images to the internal mirror registry by entering the following commands:
 +
-[source,terminal,subs="attributes+"]
+[source,terminal,subs="+quotes,+attributes"]
 ----
 $ skopeo login registry.redhat.io
 
 $ skopeo login _<mirror_registry_name>_
 
-$ skopeo copy --remove-signatures \
+$ skopeo copy --remove-signatures --all \
   docker://${PG_IMAGE}@${PG_DIGEST} \
-  docker://_<mirror_registry_name>_/_<postgresql_repo_name>_:${PG_DIGEST}
+  docker://_<mirror_registry_name>_/_<postgresql_repo_name>_@${PG_DIGEST}
 
-$ skopeo copy --remove-signatures \
-  docker://${product-very-short}_IMAGE}@${product-very-short}_DIGEST} \
-  docker://_<mirror_registry_name>_/_<rhdh_repo_name>_${product-very-short}_DIGEST}
+$ skopeo copy --remove-signatures --all \
+  docker://${product-very-short}_IMAGE@${product-very-short}_DIGEST \
+  docker://_<mirror_registry_name>_/_<rhdh_repo_name>_@${product-very-short}_DIGEST
+
+$ skopeo copy --remove-signatures --all \
+  docker://${IA_IMAGE}@${IA_DIGEST} \
+  docker://_<mirror_registry_name>_/lightspeed-core/lightspeed-stack-rhel9@${IA_DIGEST}
 ----
 +
 where
 
 _<mirror_registry_name>_ :: Specifies the name of the internal mirror registry, for example, `registry.internal.example.com`.
 
-_<postgresql_repo_name>_ :: Specifies the name of the PostgreSQL repository, for example, `rhdh/postgresql-15`.
+_<postgresql_repo_name>_ :: Specifies the name of the PostgreSQL repository, for example, `rhel10/postgresql-18`.
 
-_<rhdh_repo_name>_ :: Specifies the name of the {product} repository, for example, `rhdh/rhdh-hub-rhel9`.
-
+_<rhdh_repo_name>_ :: Specifies the name of the {product} repository, for example, `rhdh/rhdh-hub-rhel10`.
++
+[NOTE]
+====
+In {product} {product-version}, the `intelligentAssistant.enabled` parameter defaults to `true`, so a default installation starts the Lightspeed Core sidecar container in the {product} pod by using the `IA_IMAGE` image. If you do not want to use the intelligent assistant, set `intelligentAssistant.enabled: false` in your `values.yaml` file and skip mirroring this image.
+====
++
 . Create a pull secret to allow the `kubelet` to pull all {product} images from your mirror registry:
 +
 [source,terminal,subs="+quotes"]
@@ -95,19 +112,36 @@ where:
 
 . Create a `values.yaml` file for the Kubernetes platform that you want to use and add the following image references to the file to reflect local use:
 +
-[source,yaml,subs="attributes+"]
+[source,yaml,subs="+quotes,+attributes"]
 ----
 image:
   registry: "_<mirror_registry_name>_"
   repository: _<rhdh_repo_name>_
-  tag: "${product-very-short}_DIGEST}"
+  tag: ""
+  digest: "${product-very-short}_DIGEST"
 
 postgresql:
   image:
     registry: "_<mirror_registry_name>_"
     repository: _<postgresql_repo_name>_
-    tag: "${PG_DIGEST}"
+    tag: ""
+    digest: "${PG_DIGEST}"
+
+intelligentAssistant:
+  core:
+    image:
+      registry: "_<mirror_registry_name>_"
+      repository: lightspeed-core/lightspeed-stack-rhel9
+      tag: ""
+      digest: "${IA_DIGEST}"
 ----
++
+[NOTE]
+====
+In the {product} {product-version} Helm chart, the `digest` value takes precedence over the `tag` value. Set the `digest` values as shown and keep the `tag` values empty.
+
+The offline knowledge portal (OKP) component of the intelligent assistant is disabled by default. If you enable it by setting `intelligentAssistant.okp.enabled: true`, you must also mirror its image (`offline-knowledge-portal/rhokp-rhel9`) and configure an image pull secret and an ingress or route for it, because it runs as a separate deployment.
+====
 +
 . For {aks-short}, use the following `values.yaml` file template:
 +
@@ -121,7 +155,7 @@ ingress:
   enabled: true
   className: webapprouting.kubernetes.azure.com
 imagePullSecrets:
-  - rhdh-pull-secret
+  - name: rhdh-pull-secret
 podSecurityContext:
   fsGroup: 3000
 postgresql:
@@ -169,7 +203,7 @@ ingress:
     external-dns.alpha.kubernetes.io/hostname: <your rhdh domain name>
 
 imagePullSecrets:
-  - rhdh-pull-secret
+  - name: rhdh-pull-secret
 podSecurityContext:
   # you can assign any random value as fsGroup
   fsGroup: 2000
@@ -205,7 +239,7 @@ ingress:
     networking.gke.io/v1beta1.FrontendConfig: <ingress_security_config>
   className: gce
 imagePullSecrets:
-  - rhdh-pull-secret
+  - name: rhdh-pull-secret
 podSecurityContext:
   fsGroup: 2000
 postgresql:
@@ -222,7 +256,7 @@ postgresql:
 +
 . Install the Helm chart in the current namespace by running the following command:
 +
-[source,terminal,subs="attributes+"]
+[source,terminal,subs="+quotes,+attributes"]
 ----
 $ helm install rhdh ./_<helm_chart_archive_file_name>_ -f values.yaml
 ----
