@@ -41,41 +41,58 @@ The `helm pull _<helm_chart_repo_name>_/redhat-developer-hub --version _<rhdh_ve
 [source,terminal,subs="+quotes,+attributes"]
 ----
 {product-very-short}_IMAGE=$(yq '.image | .registry + "/" + .repository' values.default.yaml)
-{product-very-short}_DIGEST=$(yq '.image.tag' values.default.yaml)
+{product-very-short}_DIGEST=$(yq '.image.digest' values.default.yaml)
 PG_IMAGE=$(yq '.postgresql.image | .registry + "/" + .repository' values.default.yaml)
-PG_DIGEST=$(yq '.postgresql.image.tag' values.default.yaml)
+PG_DIGEST=$(yq '.postgresql.image.digest' values.default.yaml)
+IA_IMAGE=$(yq '.intelligentAssistant.core.image | .registry + "/" + .repository' values.default.yaml)
+IA_DIGEST=$(yq '.intelligentAssistant.core.image.digest' values.default.yaml)
 ----
++
+[NOTE]
+====
+In the {product} {product-version} Helm chart, the `digest` values contain the complete digest, including the `sha256:` prefix, and the `tag` values are empty. Therefore, use an `@` character between the image and digest variables, as shown in the following steps.
+====
++
 . Mirror the images to your local archive by running the following commands:
 +
 [source,terminal,subs="+quotes,+attributes"]
 ----
 $ skopeo login registry.redhat.io
-$ skopeo copy --all docker://${product-very-short}_IMAGE}:${product-very-short}_DIGEST} dir:./rhdh-hub
-$ skopeo copy --all docker://${PG_IMAGE}:${PG_DIGEST} dir:./postgresql
+$ skopeo copy --all docker://${product-very-short}_IMAGE}@${product-very-short}_DIGEST dir:./rhdh-hub
+$ skopeo copy --all docker://${PG_IMAGE}@${PG_DIGEST} dir:./postgresql
+$ skopeo copy --all docker://${IA_IMAGE}@${IA_DIGEST} dir:./lightspeed-core
 ----
-
++
+[NOTE]
+====
+In {product} {product-version}, the `intelligentAssistant.enabled` parameter defaults to `true`, so a default installation starts the Lightspeed Core sidecar container in the {product} pod by using the `IA_IMAGE` image. If you do not want to use the intelligent assistant, set `intelligentAssistant.enabled: false` in your `values.yaml` file and skip mirroring this image.
+====
++
 . Transfer the following files and directories to your air-gapped environment:
 +
 . `rhdh-hub` directory containing the mirrored {product} image.
 . `postgresql` directory containing the mirrored PostgreSQL image.
+. `lightspeed-core` directory containing the mirrored Lightspeed Core image.
 . Helm chart archive file, for example, `redhat-developer-hub-{product-chart-version}.tgz`.
 +
 . Load the images onto the air-gapped host by running the following commands:
 +
 [source,terminal,subs="+quotes,+attributes"]
 ----
-$ skopeo copy --all dir:./rhdh-hub docker://_<mirror_registry_name>_/_<rhdh_repo_name>_:${product-very-short}_DIGEST}
+$ skopeo copy --all dir:./rhdh-hub docker://_<mirror_registry_name>_/_<rhdh_repo_name>_@${product-very-short}_DIGEST
 
-$ skopeo copy --all dir:./postgresql docker://_<mirror_registry_name>_/_<postgresql_repo_name>_:${PG_DIGEST}
+$ skopeo copy --all dir:./postgresql docker://_<mirror_registry_name>_/_<postgresql_repo_name>_@${PG_DIGEST}
+
+$ skopeo copy --all dir:./lightspeed-core docker://_<mirror_registry_name>_/lightspeed-core/lightspeed-stack-rhel9@${IA_DIGEST}
 ----
 +
 where
 
 _<mirror_registry_name>_ :: Specifies the name of the target mirror registry that you want to push the images to, for example, `registry.example.com`.
 
-_<rhdh_repo_name>_ :: Specifies the name of the repository that stores your {product} image, for example, `rhdh/rhdh-hub-rhel9`. This value must match the name of the {product} image that you loaded onto the air-gapped host.
+_<rhdh_repo_name>_ :: Specifies the name of the repository that stores your {product} image, for example, `rhdh/rhdh-hub-rhel10`. This value must match the name of the {product} image that you loaded onto the air-gapped host.
 
-_<postgresql_repo_name>_ :: Specifies the name of the repository that stores your PostgreSQL image, for example, `rhdh/postgresql-15`.
+_<postgresql_repo_name>_ :: Specifies the name of the repository that stores your PostgreSQL image, for example, `rhel10/postgresql-18`.
 +
 . Create a `values.yaml` file for the Kubernetes platform that you want to use and add the following image references to the file to reflect local use:
 +
@@ -84,23 +101,40 @@ _<postgresql_repo_name>_ :: Specifies the name of the repository that stores you
 image:
   registry: "_<mirror_registry_name>_"
   repository: _<rhdh_repo_name>_
-  tag: "${product-very-short}_DIGEST}"
+  tag: ""
+  digest: "${product-very-short}_DIGEST"
 
 postgresql:
   image:
     registry: "_<mirror_registry_name>_"
     repository: _<postgresql_repo_name>_
-    tag: "${PG_DIGEST}"
+    tag: ""
+    digest: "${PG_DIGEST}"
+
+intelligentAssistant:
+  core:
+    image:
+      registry: "_<mirror_registry_name>_"
+      repository: lightspeed-core/lightspeed-stack-rhel9
+      tag: ""
+      digest: "${IA_DIGEST}"
 ----
 +
 where
 
 _<mirror_registry_name>_ :: Specifies the name of the target mirror registry that you want to push the images to, for example, `registry.example.com`.
 
-_<rhdh_repo_name>_ :: Specifies the name of the repository that stores your {product} image, for example, `rhdh/rhdh-hub-rhel9`. This value must match the name of the {product} image that you loaded onto the air-gapped host.
+_<rhdh_repo_name>_ :: Specifies the name of the repository that stores your {product} image, for example, `rhdh/rhdh-hub-rhel10`. This value must match the name of the {product} image that you loaded onto the air-gapped host.
 
-_<postgresql_repo_name>_ :: Specifies the name of the repository that stores your PostgreSQL image, for example, `rhdh/postgresql-15`.
+_<postgresql_repo_name>_ :: Specifies the name of the repository that stores your PostgreSQL image, for example, `rhel10/postgresql-18`.
 
+In the {product} {product-version} Helm chart, the `digest` value takes precedence over the `tag` value. Set the `digest` values as shown and keep the `tag` values empty.
++
+[NOTE]
+====
+The offline knowledge portal (OKP) component of the intelligent assistant is disabled by default. If you enable it by setting `intelligentAssistant.okp.enabled: true`, you must also mirror its image (`offline-knowledge-portal/rhokp-rhel9`) and configure an image pull secret and an ingress or route for it, because it runs as a separate deployment.
+====
++
 . Create a pull secret to allow the `kubelet` to pull all {product} images from your mirror registry:
 +
 [source,terminal,subs="+quotes"]
@@ -139,7 +173,7 @@ ingress:
   enabled: true
   className: webapprouting.kubernetes.azure.com
 imagePullSecrets:
-  - rhdh-pull-secret
+  - name: rhdh-pull-secret
 podSecurityContext:
   fsGroup: 3000
 postgresql:
@@ -187,7 +221,7 @@ ingress:
     external-dns.alpha.kubernetes.io/hostname: <your rhdh domain name>
 
 imagePullSecrets:
-  - rhdh-pull-secret
+  - name: rhdh-pull-secret
 podSecurityContext:
   # you can assign any random value as fsGroup
   fsGroup: 2000
@@ -223,7 +257,7 @@ ingress:
     networking.gke.io/v1beta1.FrontendConfig: <ingress_security_config>
   className: gce
 imagePullSecrets:
-  - rhdh-pull-secret
+  - name: rhdh-pull-secret
 podSecurityContext:
   fsGroup: 2000
 postgresql:
